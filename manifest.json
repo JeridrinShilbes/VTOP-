@@ -1,0 +1,17 @@
+{
+  "manifest_version": 3,
+  "name": "VTOP+",
+  "version": "1.0",
+  "description": "Upgrade to the vtop experience.",
+  
+  "content_scripts": [
+    {
+      "matches": ["https://vtopcc.vit.ac.in/vtop/content"],
+      "js": ["main.js"],
+      "run_at": "document_start",
+      "world": "MAIN"
+    }
+  ],
+
+  "permissions": []
+}
