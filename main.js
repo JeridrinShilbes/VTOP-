@@ -82,19 +82,12 @@ document.addEventListener("keypress",()=>
                 let room=classDetails[4];
 
                 const classNameText = referenceTable.get(classID);
-                classes.textContent = "";
-                const wrapper = document.createElement("span");
-                wrapper.classList.add("hover-bubble-container");
-                wrapper.textContent=classNameText;
-
-                const bubble = document.createElement("p");
-                bubble.classList.add("bubble-text");
-                bubble.textContent = `\tSlot: ${slot}\n\tCourseCode: ${classID}\n\tVenue: ${building}-${room}\n\tType: ${type}`;
-
-                wrapper.appendChild(bubble);
-                classes.appendChild(wrapper);
-                document.head.appendChild(style);
+                classes.textContent=classNameText;
+                const expandedDetail= `Slot: ${slot}\nCourseCode: ${classID}\nVenue: ${building}-${room}\nType: ${type}`;
+                classes.addEventListener("mouseenter",(e)=>{e.target.textContent=expandedDetail;console.log("hower started");e.target.setAttribute("bgcolor","#2679dfff");});
+                classes.addEventListener("mouseleave",(e)=>{e.target.textContent=classNameText;console.log("hower exit");e.target.setAttribute("bgcolor","#CCFF33");});
             };
+            
         }
         else return;
     }
