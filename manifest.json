@@ -3,15 +3,26 @@
   "name": "VTOP+",
   "version": "1.0",
   "description": "Upgrade to the vtop experience.",
-  
+  "background": {
+    "service_worker": "background.js"
+  },
+  "permissions": ["storage"],
+  "host_permissions": [
+    "https://vtopcc.vit.ac.in/*"
+  ],
   "content_scripts": [
     {
-      "matches": ["https://vtopcc.vit.ac.in/vtop/content"],
-      "js": ["main.js"],
+      "matches": ["https://vtopcc.vit.ac.in/vtop/*"],
+      "js": ["timeTable.js", "home.js"],
       "run_at": "document_start",
-      "world": "MAIN"
+      "world": "MAIN",
+      "all_frames": true 
+    },
+    {
+      "matches": ["https://vtopcc.vit.ac.in/vtop/*"],
+      "js": ["relay.js"],
+      "world": "ISOLATED",
+      "all_frames": true
     }
-  ],
-
-  "permissions": []
+  ]
 }
