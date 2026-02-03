@@ -10,7 +10,6 @@ window.addEventListener("message", (e) => {
             semId: data.semester 
         }, (response) => {
             if (response?.success) {
-                console.log(response.data);
                 window.postMessage({
                     type:"ATTENDANCE_PACKAGE",
                     payload:response.data
@@ -49,7 +48,6 @@ window.addEventListener("message", (e) => {
             classId: data.class 
         }, (response) => {
             if (response?.success) {
-                console.log(response.data);
                 window.postMessage({
                     type:"attendancePerClass",
                     payload:response.data
@@ -79,4 +77,19 @@ window.addEventListener("message", (e) => {
             }
         });
     }
+    else if(e.data.type==="saveTheme")
+    {
+        console.log("theme saving called");
+        chrome.storage.local.set({theme:e.data.payload.T});
+    }
 });
+        console.log("theme setting relayed");
+        chrome.storage.local.get(['theme'],(result)=>
+        {
+            const defaultTheme=window.matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light';
+            const finalTheme=result.theme||defaultTheme;
+            window.postMessage({
+                type:"themePackage",
+                payload:finalTheme
+            },"*");
+        });

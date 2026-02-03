@@ -1,8 +1,116 @@
 //the map that stores all the slot names to the classnumbers
 const classDetailMap=new Map();
+let timeTableSetAlready=false;
 localStorage.setItem("currentlyCountingOD",false);
 localStorage.setItem("classesLeftToCount",0);
 localStorage.setItem("OD",0);
+
+
+//styling script injection
+
+const vitianccGlobalStyle = `
+    :root {
+        --v-primary: #5d7291;
+        --v-border: #e9ecef;
+        --v-card-bg: #ffffff;
+        --v-shadow: 0 4px 12px rgba(0,0,0,0.06);
+        --v-radius: 16px;
+        --v-text-dark: #2d3748;
+    }
+
+    /* 1. STANDARDIZED CARD */
+    .v-card-standard {
+        background: var(--v-card-bg) !important;
+        border: 1px solid var(--v-border) !important;
+        border-radius: var(--v-radius) !important;
+        box-shadow: var(--v-shadow);
+        transition: all 0.3s ease;
+        display: flex;
+        flex-direction: column;
+        overflow: hidden; /* Ensures clean corners */
+    }
+
+    /* 2. TIMETABLE SPECIFIC FIXES */
+    /* This specific ID rule prevents the card from stretching to match the left column */
+    #vitiancc_like_timetable {
+        height: fit-content !important; 
+        min-height: 0 !important;
+        align-self: flex-start !important; 
+        margin-bottom: 20px !important;
+    }
+
+    .timetable-card { 
+        background: var(--v-card-bg);
+        border: 1px solid var(--v-border); 
+        border-radius: 12px; 
+        margin-bottom: 12px; 
+        transition: all 0.2s ease;
+        overflow: hidden; 
+    }
+
+    .timetable-card.open { 
+        box-shadow: var(--v-shadow);
+        border-color: var(--v-primary);
+    }
+
+    /* Scrollable area - removed fixed height limits */
+    .timetable-scroll {
+        width: 100%;
+        height: auto;
+        max-height: 600px; /* Safety cap so it doesn't go off-screen if fully open */
+        overflow-y: auto;
+    }
+    
+    .timetable-scroll::-webkit-scrollbar { width: 4px; }
+    .timetable-scroll::-webkit-scrollbar-thumb { background-color: #cbd5e0; border-radius: 4px; }
+
+    .main-row { cursor: pointer; padding: 12px 16px; }
+
+    .icon-box {
+        width: 45px; height: 45px; background: #f1f3f7; border-radius: 12px;
+        display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+    }
+
+    /* 3. ACCORDION ANIMATION */
+    .details-pane {
+        display: grid;
+        grid-template-rows: 0fr;
+        transition: grid-template-rows 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+    }
+    .details-pane.open { grid-template-rows: 1fr; }
+    
+    .inner-details-pane {
+        overflow: hidden; background: rgba(0,0,0,0.02); padding: 0 15px;
+    }
+    .inner-content-wrapper { padding: 12px 0; border-top: 1px dashed var(--v-border); }
+
+    /* 4. TABLE & GENERAL UTILS */
+    .v-table { font-size: 0.85rem !important; border-radius: var(--v-radius); overflow: hidden; }
+    .v-table thead th { background-color: var(--v-primary) !important; color: white !important; padding: 12px !important; border: none !important; }
+    .v-table td { vertical-align: middle !important; padding: 10px !important; border-bottom: 1px solid var(--v-border) !important; }
+    
+    /* 5. GAUGE CARD FIX (Apply this class to your charts container) */
+    .gauge-card-container {
+        display: flex; 
+        justify-content: space-around; 
+        align-items: center; 
+        padding: 20px;
+    }
+`;
+const injectStyles = (css) => {
+    const style = document.createElement('style');
+    style.id = 'vitian-consistent-styles';
+    style.textContent = css;
+    
+    // Check if head exists, otherwise wait or use documentElement
+    if (document.head) {
+        document.head.appendChild(style);
+    } else {
+        const root = document.documentElement;
+        root.appendChild(style);
+    }
+};
+
 
 //function to scrape the semester id
 function callForSemId(csrf,regNum)
@@ -35,7 +143,6 @@ const scrapeAndCall = (intervalId) => {
     const regNum = document.querySelector('input[name="authorizedID"], #authorizedID')?.value;
     localStorage.setItem("_csrf",csrf);
     localStorage.setItem("regNum",regNum);
-    // console.log(`called with ${csrf} and ${regNum}`);
     if (csrf && regNum) {
         clearInterval(intervalId);
         callForSemId(csrf,regNum);
@@ -49,13 +156,14 @@ window.addEventListener("load",()=>
 })
 const checkIfHome=(records,observer)=>
     {
-        // console.log(records);
         const homeExclusiveElement=document.getElementById("course-data");
         if(homeExclusiveElement==null || homeExclusiveElement.classList.contains("refurbished"))return;
-        
+        injectStyles(vitianccGlobalStyle);
         // console.log("currently in HomePage");
         homeExclusiveElement.classList.add("refurbished");
         setupQuickAction();
+        styleCGPACard();
+        reorderLayout();
         const intervalId=setInterval(()=>{scrapeAndCall(intervalId)},250);
     }
 window.addEventListener("message",(e)=>
@@ -74,6 +182,11 @@ window.addEventListener("message",(e)=>
         else if(e.data.type==="TIME_TABLE_PACKAGE")
         {
             // console.log(e.data.payload);
+            if(timeTableSetAlready)
+            {
+                return;
+            }
+            else timeTableSetAlready=true;
             processShowTimeTable(e.data.payload);
         }
         else if(e.data.type==="attendancePerClass")
@@ -120,18 +233,19 @@ function processRestructureAttendance(table)
     output.appendChild(heading);
     output.appendChild(finishedTable);
     finishedTable.setAttribute("style","background-color: #fff; border: 1px solid #ddd; font-size: 12px; padding: 4px; text-align: center;");
-    finishedTable.classList.add("table","table-sm","table-hover","table-borderless");
-    finishedTable.innerHTML=`
+    finishedTable.className = "table table-hover v-table mt-3"; // Added v-table
+    finishedTable.removeAttribute("style"); // Remove inline conflict
+    finishedTable.innerHTML = `
     <thead>
-        <tr Style="background-color: #958383ff; color: #fff;">											
-            <th style="vertical-align: middle; text-align: center; border-right: 1px solid #b2b2b2; padding: 5px;">Course</th>												
-            <th style="vertical-align: middle; text-align: center; border-right: 1px solid #b2b2b2; padding: 5px;">Attended Classes</th>												
-            <th style="vertical-align: middle; text-align: center; border-right: 1px solid #b2b2b2; padding: 5px;">Total Classes</th>
-            <th style="vertical-align: middle; text-align: center; border-right: 1px solid #b2b2b2; padding: 5px;">Attendance Percentage</th>
-            <th style="vertical-align: middle; text-align: center; border-right: 1px solid #b2b2b2; padding: 5px;">Status</th>
-            <th style="vertical-align: middle; text-align: center; border-right: 1px solid #b2b2b2; padding: 5px;">Detail View</th>
+        <tr>                                          
+            <th class="text-center">Course</th>                                              
+            <th class="text-center">Attended</th>                                                
+            <th class="text-center">Total</th>
+            <th class="text-center">%</th>
+            <th class="text-center">Status</th>
+            <th class="text-center">Action</th>
         </tr>
-    </thead>`
+    </thead>`;
     const rows=placeHolder.querySelectorAll("tr");
     rows.forEach((row,rowCount) => {
         if(rowCount===0)return;
@@ -154,7 +268,7 @@ function processRestructureAttendance(table)
         for(let i=0;i<6;i++)
         {
             const column=document.createElement("td");
-            column.setAttribute("style","vertical-align: middle; border: 1px solid #b2b2b2; padding: 5px;");
+            column.className = "text-center";
             let placeHolderHTML;
             switch(i)
             {
@@ -231,7 +345,14 @@ function processShowTimeTable(timetable)
     headerForTimeTable.children[0].innerHTML="CURRENT SEMESTER TIME TABLE";
     const fullyBuiltTimeTable=parseTimeTableElement(timetable);
     fullyBuiltTimeTable.insertBefore(headerForTimeTable,fullyBuiltTimeTable.children[0]);
-    target.insertBefore(fullyBuiltTimeTable,target.children[1]);
+    if ( typeof reorderLayout === 'function') 
+    {
+            reorderLayout(fullyBuiltTimeTable);
+    }else 
+    {
+        const target = document.querySelector(".row.p-1.p-md-2.p-lg-3");
+        if (target) target.insertBefore(fullyBuiltTimeTable, target.children[1]);
+    }
 }
 //function to map course codes to course names
 function mapCourseName(timeTableElement){
@@ -258,7 +379,6 @@ function mapCourseName(timeTableElement){
 //function to create the usable element from the normal time table
 const parseTimeTableElement=(timeTable)=>
 {
-    addCustomStyles();
     const placeHolderElement=document.createElement("div");
     const timeTableObj=createTimeTableObj(timeTable);
     const timeTableElement=createTimeTableLikeApp(timeTableObj);
@@ -358,176 +478,146 @@ function sortClasses(dayArray)
         if(a.start<b.start)return -1;
     })
 }
-//function to add the ai generated styles
-function addCustomStyles()
-{
-    if(document.getElementById("vtopPlusStyle")!==null)return;
-    const vitianccStyle = `
-        .timetable-container { height: 500px; display: flex; flex-direction: column; }
-        .timetable-scroll { flex: 1; overflow-y: auto; padding-right: 4px; }
-        .btn-day { width:55px; height:55px; border-radius:50%; border:none; background-color:#f1f3f5; color:#6c757d; font-weight:bold; display:flex; align-items:center; justify-content:center; font-size:0.8rem; cursor:pointer; }
-        .btn-check:checked + .btn-day { background-color:#5d7291; color:white; }
-        .class-card { border:1px solid #e9ecef; border-radius:15px; margin-bottom:12px; background:#fcfdfe; transition:box-shadow 0.2s ease; }
-        .class-card.open { box-shadow:0 4px 12px rgba(0,0,0,0.08); }
-        .card-main { padding:15px; display:flex; justify-content:space-between; align-items:center; cursor:pointer; }
-        .details-pane { display:grid; grid-template-rows:0fr; transition:grid-template-rows 0.3s ease; background:#fdfdfd; border-top:1px solid #eee; }
-        .details-pane > .inner-details-pane { overflow:hidden; padding:10px 15px; font-size:0.85rem; }
-        .details-pane.open { grid-template-rows:1fr; }
-        .arrow-icon { transition:transform 0.3s ease; }
-        .class-card.open .arrow-icon { transform:rotate(180deg); }
-        .sync-footer { background-color:#2c3e50; color:white; border-radius:10px; padding:8px; font-size:0.9rem; text-align:center; }
-    `;
-    const timeTableStyle=document.createElement("style");
-    timeTableStyle.id='vtopPlusStyle';
-    timeTableStyle.innerHTML=vitianccStyle;
-    document.head.appendChild(timeTableStyle);
-}
 
 
-function createTimeTableLikeApp(timeTableObj)
-{
-    const container=document.createElement("div");
-    container.id="vitiancc_like_timetable";
-    container.className="p-3 bg-white rounded-4 shadow-sm border";
-    container.style.maxWidth='450px';
-    container.style.fontFamily="Inter, system-ui, sans-serif";
-    const today=new Date();
-    let currentDay;
-    switch(today.getDay())
-    {
-        case 1:
-            currentDay="MON";
-            break;
-        case 2:
-            currentDay="TUE";
-            break;
-        case 3:
-            currentDay="WED";
-            break;
-        case 4:
-            currentDay="THU";
-            break;
-        case 5:
-            currentDay="FRI";
-            break;
-        default:
-            currentDay="MON";
-            break;
-    }
-    const displayClasses=(day)=>
-    {
-        const dayData=timeTableObj[day] || [];
-        const listWrapper=container.querySelector("#timetable-of-the-day");
-        listWrapper.innerHTML="";
+function createTimeTableLikeApp(timeTableObj) {
+    const container = document.createElement("div");
+    container.id = "vitiancc_like_timetable";
+    // Using v-card-standard ensures it matches the gauges
+    container.className = "v-card-standard p-4 mt-3 mb-4"; 
+    container.style.maxWidth = '450px';
+    container.style.fontFamily = "Inter, system-ui, sans-serif";
 
-        dayData.forEach((classData) => {
+    let currentDay = ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"][new Date().getDay()];
+    if (currentDay === "SUN" || currentDay === "SAT") currentDay = "MON";
+
+    // 1. Header
+    const header = document.createElement("h6");
+    header.className = "fw-bold mb-3 text-uppercase";
+    header.style.letterSpacing = "1px";
+    header.innerText = "Schedule";
+
+    // 2. Navigation
+    const nav = document.createElement("div");
+    nav.id = "day-nav";
+    nav.className = "d-flex justify-content-between mb-3";
+    const days = ["MON", "TUE", "WED", "THU", "FRI"];
+    
+    // 3. Scrollable Content Wrapper
+    const listWrapper = document.createElement("div");
+    listWrapper.id = "timetable-of-the-day";
+    listWrapper.className = "timetable-scroll"; // THIS CLASS HANDLES THE AUTO-HEIGHT
+
+    const displayClasses = (day) => {
+        listWrapper.innerHTML = "";
+        const dayData = timeTableObj[day] || [];
+
+        if (dayData.length === 0) {
+            listWrapper.innerHTML = `<div class="text-center p-4 text-muted small">No classes scheduled.</div>`;
+            return;
+        }
+
+        dayData.forEach(classData => {
             const card = document.createElement("div");
-            card.className = "timetable-card border rounded-4 mb-3";
-
+            card.className = "timetable-card";
             card.innerHTML = `
-                <div class="d-flex align-items-center p-3 main-row">
-                    <div class="rounded-circle d-flex align-items-center justify-content-center me-3"
-                        style="width: 50px; height: 50px; background: #f1f3f7; flex-shrink: 0;">
-                        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#5d7290" stroke-width="2">
+                <div class="d-flex align-items-center main-row">
+                    <div class="icon-box me-3">
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--v-primary)" stroke-width="2">
                             <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"></path>
                             <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"></path>
                         </svg>
                     </div>
                     <div class="flex-grow-1">
-                        <div class="fw-bold text-dark" style="font-size: 15px;">
-                            ${classData.name}
-                        </div>
-                        <div class="text-muted small mt-1">
-                            ${classData.start} - ${classData.end}
-                        </div>
+                        <div class="fw-bold text-dark" style="font-size: 14px;">${classData.name}</div>
+                        <div class="text-muted" style="font-size: 12px;">${classData.start} — ${classData.end}</div>
                     </div>
                     <div class="arrow-icon ms-2">
-                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#2d4367" stroke-width="2.5">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#6c757d" stroke-width="2.5">
                             <polyline points="6 9 12 15 18 9"></polyline>
                         </svg>
                     </div>
                 </div>
-
                 <div class="details-pane">
                     <div class="inner-details-pane">
-                        <div class="px-3 pb-3 pt-2 small text-secondary border-top"
-                            style="border-style: dashed !important; border-top-color: #dee2e6 !important;">
-                            <div class="mb-2">
-                                <span class="text-uppercase fw-bold text-muted" style="font-size: 10px;">Faculty</span><br>
-                                <span class="text-dark">${classData.facultyName}</span>
-                            </div>
-                            <div class="mb-2">
-                                <span class="text-uppercase fw-bold text-muted" style="font-size: 10px;">Venue</span><br>
-                                <span class="text-dark">${classData.venue}</span>
-                            </div>
-                            <div class="d-flex justify-content-between">
-                                <div>
-                                    <span class="text-uppercase fw-bold text-muted" style="font-size: 10px;">Slot</span><br>
-                                    <span class="text-dark">${classData.slot}</span>
+                        <div class="inner-content-wrapper">
+                            <div class="row g-2">
+                                <div class="col-6">
+                                    <label class="text-uppercase fw-bold text-muted d-block" style="font-size: 9px;">Faculty</label>
+                                    <span class="text-dark small">${classData.facultyName}</span>
                                 </div>
-                                <div class="text-end">
-                                    <span class="text-uppercase fw-bold text-muted" style="font-size: 10px;">Code</span><br>
-                                    <span class="text-dark">${classData.courseCode}</span>
+                                <div class="col-6">
+                                    <label class="text-uppercase fw-bold text-muted d-block" style="font-size: 9px;">Venue</label>
+                                    <span class="text-dark small">${classData.venue}</span>
+                                </div>
+                                <div class="col-6">
+                                    <label class="text-uppercase fw-bold text-muted d-block" style="font-size: 9px;">Slot</label>
+                                    <span class="text-dark-emphasis fw-medium small">${classData.slot}</span>
+                                </div>
+                                <div class="col-6 text-end">
+                                    <span class="badge bg-light text-dark border">${classData.courseCode}</span>
                                 </div>
                             </div>
                         </div>
                     </div>
-                </div>
-            `;
-
-            const header = card.querySelector(".main-row");
+                </div>`;
+            
+            // Toggle Logic
+            const headerRow = card.querySelector(".main-row");
+            const arrow = card.querySelector(".arrow-icon");
             const pane = card.querySelector(".details-pane");
 
-            header.addEventListener("click", () => {
-                card.classList.toggle("open");
+            headerRow.onclick = () => {
+                const isOpen = card.classList.toggle("open");
                 pane.classList.toggle("open");
-
-                card.style.boxShadow = card.classList.contains("open")
-                    ? "0 4px 12px rgba(0,0,0,0.08)"
-                    : "none";
-            });
+                arrow.style.transform = isOpen ? "rotate(180deg)" : "rotate(0deg)";
+                arrow.style.transition = "transform 0.3s ease";
+            };
 
             listWrapper.appendChild(card);
         });
     };
-    const header=document.createElement("div");
-    header.innerHTML=`<h5 class="text-center fw-bold mb-3">Time Table</h5>`;
-    const nav=document.createElement("div");
-    nav.className="d-flex justify-content-between mb-4";
-    const days=["MON","TUE","WED","THU","FRI"];
-    days.forEach((day,daynumber)=>
-    {
-        const butt=document.createElement("div");
-        butt.innerText=day;
-        butt.className='day-tab d-flex align-items-center justify-content-center rounded-pill';
-        butt.style.cssText=`width:55px; height:65px; cursor:pointer; font-size:13px; font-weight:600; transition: 0.3s;`;
-        butt.style.backgroundColor="#f0f2f5";
-        const applyBtnStyles=(btn,isActive)=>
-        {
-            btn.style.backgroundColor=(isActive)?"#98a6b9":"#f0f2f5";
-            btn.style.color=isActive?"#1a2b48":"#8c98a9";
-            btn.style.boxShadow=isActive?"0 4px 8px rgba(0,0,0,0.1)":"none";
+
+    // Build Nav Buttons
+    const applyBtnStyles = (btn, isActive) => {
+        if (isActive) {
+            btn.style.backgroundColor = "var(--v-primary)";
+            btn.style.color = "#ffffff";
+            btn.style.boxShadow = "var(--v-shadow)";
+            btn.style.border = "none";
+        } else {
+            btn.style.backgroundColor = "transparent";
+            btn.style.color = "var(--v-text-dark, #6c757d)";
+            btn.style.border = "1px solid var(--v-border)";
+            btn.style.boxShadow = "none";
         }
-        applyBtnStyles(butt,day===currentDay);
-        butt.addEventListener("click",()=>{
-            currentDay=day;
-            nav.querySelectorAll(".day-tab").forEach((btn,i)=>
-            {
-                applyBtnStyles(btn,days[i]===currentDay);
-            });
-            displayClasses(currentDay);
-        });
-        nav.appendChild(butt);
+    };
+
+    days.forEach(day => {
+        const btn = document.createElement("div");
+        btn.innerText = day;
+        btn.className = 'd-flex align-items-center justify-content-center rounded-pill';
+        btn.style.cssText = `width: 50px; height: 40px; cursor: pointer; font-size: 12px; font-weight: 600; transition: all 0.2s ease;`;
+        
+        applyBtnStyles(btn, day === currentDay);
+        
+        btn.onclick = () => {
+            currentDay = day;
+            Array.from(nav.children).forEach((b, i) => applyBtnStyles(b, days[i] === currentDay));
+            displayClasses(day);
+        };
+        nav.appendChild(btn);
     });
-    const listWrapper=document.createElement("div");
-    listWrapper.class="timetable-scroll";
-    listWrapper.id="timetable-of-the-day";
-    container.append(header);
+
+    container.appendChild(header);
     container.appendChild(nav);
     container.appendChild(listWrapper);
+    
+    // Initial Render
     displayClasses(currentDay);
+
     return container;
-}
+};
 
 //getOD from this semeste
 const ODCounter=(classidMap)=>
@@ -615,196 +705,165 @@ const appendOD=(timeString)=>
     displayOD();
 }
 //function to display the od number in page
-function displayOD()
-{
-
-    const numberOfODsTaken=parseInt(localStorage.getItem("OD"));
-    const target=document.querySelector(".d-flex.flex-wrap.gap-3.mb-3");
-    const percentage = (numberOfODsTaken / 40) * 100;
-    const offset = 141 - (141 * (percentage / 100));
-
-    const container = document.getElementById('gghhkkll')|| document.createElement("div");
-    if(document.getElementById('gghhkkll')===null){
-        container.className = "card d-flex flex-column align-items-center justify-content-center shadow-sm text-center";
-        container.style.width = "150px";
-        container.style.height = "150px";
-        container.id="gghhkkll";
-    }
-
-    container.innerHTML = `
-        <small class="text-uppercase fw-bold text-muted mb-1" style="font-size: 10px; letter-spacing: 0.5px;">On Duty</small>
-        <div style="position: relative; width: 100px; height: 50px; overflow: hidden;">
-            <svg viewBox="0 0 100 50" style="width: 100%; height: 100%;">
-                <path d="M 5,50 A 45,45 0 0,1 95,50" 
-                      fill="none" stroke="#e9ecef" stroke-width="10" />
-                <path d="M 5,50 A 45,45 0 0,1 95,50" 
-                      fill="none" stroke="#198754" stroke-width="10" 
-                      stroke-dasharray="141" 
-                      stroke-dashoffset="${offset}" 
-                      style="transition: stroke-dashoffset 0.5s ease;" />
-            </svg>
-        </div>
-        <div class="mt-2">
-            <span class="fw-bold d-block" style="font-size: 1.2rem;">${numberOfODsTaken} / 40</span>
-            <small class="text-muted">${Math.round(percentage)}%</small>
-        </div>
-    `;
-    target.insertBefore(container,target.children[0]);
+// 1. Helper Function
+const renderGaugeCard = (id, title, valueText, percentage, color) => {
+    const offset = 141 - (141 * (Math.min(percentage, 100) / 100));
+    
+    // Create the standard card
+    const card = document.createElement('div');
+    card.id = id;
     
 
-}
+    card.className = "v-card-standard d-flex flex-column align-items-center justify-content-center text-center p-3";
+    
 
-//function to display total attendance
-function displayTotalAttendance(attended,held)
-{
-    if(document.getElementById("jeridrinisgreat")!==null)return;
-    const target=document.querySelector(".col-12.col-md-6");
-    const largerContainer=document.createElement("div");
-    largerContainer.className="d-flex flex-wrap gap-3 mb-3";
-    target.insertBefore(largerContainer,target.children[0]);
-    const percentage = (attended / held) * 100;
-    const offset = 141 - (141 * (percentage / 100));
+    card.style.width = "150px";
 
-    const container = document.createElement('div');
-    container.className = "card d-flex flex-column align-items-center justify-content-center shadow-sm text-center";
-    container.style.width = "150px";
-    container.style.height = "150px";
-    container.id="jeridrinisgreat";
+    card.style.height = "150px"; 
 
-    container.innerHTML = `
-        <small class="text-uppercase fw-bold text-muted mb-1" style="font-size: 10px; letter-spacing: 0.5px;">Total Attendance</small>
+    card.innerHTML = `
+        <small class="text-uppercase fw-bold text-muted mb-1" style="font-size: 10px; letter-spacing: 0.5px;">${title}</small>
         <div style="position: relative; width: 100px; height: 50px; overflow: hidden;">
             <svg viewBox="0 0 100 50" style="width: 100%; height: 100%;">
-                <path d="M 5,50 A 45,45 0 0,1 95,50" 
-                      fill="none" stroke="#e9ecef" stroke-width="10" />
-                <path d="M 5,50 A 45,45 0 0,1 95,50" 
-                      fill="none" stroke="#198754" stroke-width="10" 
-                      stroke-dasharray="141" 
-                      stroke-dashoffset="${offset}" 
-                      style="transition: stroke-dashoffset 0.5s ease;" />
+                <path d="M 5,50 A 45,45 0 0,1 95,50" fill="none" stroke="var(--v-border)" stroke-width="10" />
+                <path d="M 5,50 A 45,45 0 0,1 95,50" fill="none" stroke="${color}" stroke-width="10" 
+                      stroke-dasharray="141" stroke-dashoffset="${offset}" 
+                      style="transition: stroke-dashoffset 0.8s ease;" />
             </svg>
         </div>
         <div class="mt-2">
             <span class="fw-bold d-block" style="font-size: 1.2rem;">${Math.round(percentage)}%</span>
-            <small class="text-muted">${attended} / ${held}</small>
+            <small class="text-muted">${valueText}</small>
         </div>
     `;
-    largerContainer.append(container);
+    return card;
+};
+
+// function to display total attendance
+function displayTotalAttendance(attended, held) {
+    // Check if stats container exists, if not create it
+    let statsRow = document.getElementById("vitian-stats-row");
+    if (!statsRow) {
+        const target = document.querySelector(".col-12.col-md-6");
+        statsRow = document.createElement("div");
+        statsRow.id = "vitian-stats-row";
+        statsRow.className = "d-flex flex-wrap gap-3 mb-3 justify-content-center justify-content-md-start";
+        target.prepend(statsRow);
+    }
+    
+    // Prevent duplicate
+    if(document.getElementById("total-att-gauge")) return;
+
+    const pct = (attended / held) * 100;
+    const color = pct >= 75 ? "#198754" : "#dc3545"; // Success Green or Danger Red
+    
+    const gauge = renderGaugeCard("total-att-gauge", "Total Attendance", `${attended} / ${held}`, pct, color);
+    statsRow.prepend(gauge);
 }
 
+//fucntion to display od
+function displayOD() {
+    let statsRow = document.getElementById("vitian-stats-row");
+    // Ensure statsRow exists (in case OD loads before Attendance)
+    if (!statsRow) {
+         const target = document.querySelector(".col-12.col-md-6");
+         statsRow = document.createElement("div");
+         statsRow.id = "vitian-stats-row";
+         statsRow.className = "d-flex flex-wrap gap-3 mb-3 justify-content-center justify-content-md-start";
+         target.prepend(statsRow);
+    }
+
+    // Remove old if exists (re-render)
+    const old = document.getElementById("od-gauge");
+    if(old) old.remove();
+
+    const numberOfODsTaken = parseInt(localStorage.getItem("OD")) || 0;
+    const pct = (numberOfODsTaken / 40) * 100;
+    
+    // Using Cyan for OD
+    const gauge = renderGaugeCard("od-gauge", "On Duty", `${numberOfODsTaken} / 40`, pct, "#0dcaf0");
+    statsRow.appendChild(gauge);
+}
 //function to setup quick action
-const setupQuickAction=()=>
-{
-    const style = document.createElement('style');
-  style.innerHTML = `
-    #vit-control-panel {
-      max-width: 420px;
-      border-radius: 6px;
-      border: 1px solid #dbe3ec;
-      font-family: system-ui, -apple-system, BlinkMacSystemFont;
-    }
+const setupQuickAction = () => {
+    // 1. Create panel using the standard v-card class
+    const panel = document.createElement('div');
+    panel.id = 'vit-control-panel';
+    
+    // CHANGE HERE: Changed 'v-card' to 'v-card-standard'
+    panel.className = 'v-card-standard p-0 mt-3 mb-4'; 
+    
+    panel.style.maxWidth = '450px'; // Match Timetable width
+    
+    // 2. Consistent Header
+    const header = document.createElement('div');
+    header.className = "d-flex justify-content-between align-items-center p-3";
+    header.style.background = "var(--v-primary)";
+    header.style.color = "white";
+    header.style.borderRadius = "var(--v-radius) var(--v-radius) 0 0";
+    
+    header.innerHTML = `
+        <span class="fw-bold" style="font-size: 0.95rem;">Quick Actions</span>
+        <button class="btn btn-sm btn-light text-dark" style="font-size: 0.75rem;" id="cp-toggle">Hide</button>
+    `;
 
-    #vit-control-panel .card-header {
-      background: linear-gradient(90deg, #1e5aa8, #2f7edb);
-      color: white;
-      font-size: 0.95rem;
-      border-radius: 6px 6px 0 0;
-    }
-
-    #vit-control-panel .btn {
-      font-size: 0.85rem;
-    }
-  `;
-  document.head.appendChild(style);
-  const panel = document.createElement('div');
-  panel.id = 'vit-control-panel';
-  panel.className = 'card shadow-sm mt-3';
-  panel.innerHTML = `
-    <div class="card-header d-flex justify-content-between align-items-center">
-      <span class="fw-semibold">Quick Actions</span>
-      <button class="btn btn-sm btn-light" id="cp-toggle">Hide</button>
-    </div>
-
-    <div class="card-body">
+    // 3. Body
+    const body = document.createElement('div');
+    body.className = "card-body p-3";
+    body.innerHTML = `
       <div class="row g-2">
-        <div class="col-6">
-          <button class="btn btn-outline-danger w-100" id="btn-refresh">
-            Refresh Data
-          </button>
-        </div>
-        <div class="col-6">
-          <button class="btn btn-outline-primary w-100" id="btn-attendance">
-            Attendance
-          </button>
-        </div>
-        <div class="col-6">
-          <button class="btn btn-outline-primary w-100" id="btn-exam-schedule">
-            ExamSchedule
-          </button>
-        </div>
-        <div class="col-6">
-          <button class="btn btn-outline-primary w-100" id="btn-marks">
-            Exam Marks
-          </button>
-        </div>
-        <div class="col-6">
-          <button class="btn btn-outline-primary w-100" id="btn-calendar">
-            Academic Calendar
-          </button>
-        </div>
-        <div class="col-6">
-          <button class="btn btn-outline-primary w-100" id="btn-leave">
-            Leave Request
-          </button>
-        </div>
+        ${['Refresh Data', 'TimeTable', 'ExamSchedule', 'Exam Marks', 'Academic Calendar', 'Leave Request']
+          .map((text, i) => {
+              const ids = ['btn-refresh', 'btn-time-table', 'btn-exam-schedule', 'btn-marks', 'btn-calendar', 'btn-leave'];
+              return `<div class="col-6"><button class="btn btn-sm w-100 btn-outline-secondary" id="${ids[i]}" style="border-color: var(--v-border); color: var(--v-text-dark);">${text}</button></div>`;
+          }).join('')}
       </div>
-    </div>
-  `;
+    `;
 
-  const target =
-    document.querySelector('.row.row-cols-1.row-cols-md-1.g-1');
-  target.prepend(panel);
-  document.getElementById('cp-toggle').onclick = (e) => {
-    const body = panel.querySelector('.card-body');
-    body.classList.toggle('d-none');
-    e.target.textContent=body.classList.contains("d-none")?"Seek":"Hide";
-  };
-  document.getElementById('btn-refresh').onclick = () => {
-    location.reload();
-  };
-  document.getElementById('btn-marks').onclick = () => {
-    document.querySelector("a[data-url='examinations/StudentMarkView']").click();
-  };
-  document.getElementById('btn-exam-schedule').onclick = () => {
-    document.querySelector("a[data-url='examinations/StudExamSchedule']").click();
-  };
-  document.getElementById('btn-attendance').onclick = () => {
-    document.querySelector("a[data-url='academics/common/StudentAttendance']").click();
-  };
-  document.getElementById('btn-calendar').onclick = () => {
-    document.querySelector("a[data-url='academics/common/CalendarPreview']").click();
-    function getFormattedDate()
+    panel.appendChild(header);
+    panel.appendChild(body);
+
+    const target = document.querySelector('.row.row-cols-1.row-cols-md-1.g-1');
+    if(target) target.prepend(panel);
+
+    // Event Listeners
+    panel.querySelector('#cp-toggle').onclick = (e) => {
+        body.classList.toggle('d-none');
+        e.target.textContent = body.classList.contains("d-none") ? "Seek" : "Hide";
+    };
+    
+    const clickLink = (selector) => document.querySelector(selector)?.click();
+
+    panel.querySelector('#btn-refresh').onclick = () => location.reload();
+    panel.querySelector('#btn-marks').onclick = () => clickLink("a[data-url='examinations/StudentMarkView']");
+    panel.querySelector('#btn-exam-schedule').onclick = () => clickLink("a[data-url='examinations/StudExamSchedule']");
+    panel.querySelector('#btn-time-table').onclick = () => clickLink("a[data-url='academics/common/StudentTimeTableChn']");
+    
+    // Consolidated duplicate leave button handler
+    panel.querySelector('#btn-leave').onclick = () => clickLink("a[data-url='hostels/student/leave/1']");
+    
+    panel.querySelector('#btn-calendar').onclick = () => 
     {
-        const months = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"];
-        const now=new Date();
-        const monthName=months[now.getMonth()];
-        const year=now.getFullYear();
-        return `01-${monthName}-${year}`;
-    }
-    const intID=setInterval(()=>
-    {
-        if(document.querySelector(".box-title").textContent==="Calendar"){
-            const currentSem=localStorage.getItem("SemId");
-            if(!currentSem)return;
-            clearInterval(intID);  
-            document.getElementById("semesterSubId").value=currentSem;
-            processViewCalendar(getFormattedDate());
-        } 
-    },100)
-  };
-  document.getElementById('btn-leave').onclick = () => {
-    document.querySelector("a[data-url='hostels/student/leave/1']").click();
-  };
+        document.querySelector("a[data-url='academics/common/CalendarPreview']").click();
+        function getFormattedDate()
+        {
+            const months = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"];
+            const now=new Date();
+            const monthName=months[now.getMonth()];
+            const year=now.getFullYear();
+            return `01-${monthName}-${year}`;
+        }
+        const intID=setInterval(()=>
+        {
+            if(document.querySelector(".box-title").textContent==="Calendar"){
+                const currentSem=localStorage.getItem("SemId");
+                if(!currentSem)return;
+                clearInterval(intID);  
+                document.getElementById("semesterSubId").value=currentSem;
+                processViewCalendar(getFormattedDate());
+            } 
+        },100)
+    };
 }
 
 //function to parse semid from rawhtml
@@ -816,3 +875,174 @@ function parseSemId(rawHTML)
     const output=selection.querySelectorAll("option")[1];
     localStorage.setItem("SemId",output.value);
 }
+//functiuont to style the cgpa card
+const styleCGPACard = () => {
+    const statusBody = document.getElementById('edu-status');
+    if (!statusBody) return;
+
+    const card = statusBody.closest('.card');
+    if (card) {
+        card.className = ''; 
+        card.classList.add('v-card-standard', 'mb-4');
+        card.style.overflow = 'hidden'; 
+    }
+
+    const header = card.querySelector('.card-header');
+    if (header) {
+        header.className = 'd-flex align-items-center p-3';
+        header.style.backgroundColor = 'var(--v-primary)';
+        header.style.color = 'white';
+        header.style.borderBottom = '1px solid var(--v-border)';
+        
+        const titleSpan = header.querySelector('span');
+        if (titleSpan) {
+            titleSpan.className = 'fw-bold';
+            titleSpan.style.fontSize = '0.95rem';
+            header.style.borderTop = 'none';
+        }
+    }
+
+    const listItems = statusBody.querySelectorAll('li');
+    listItems.forEach((item, index) => {
+        item.className = 'd-flex justify-content-between align-items-center p-3';
+        item.style.borderBottom = '1px solid var(--v-border)';
+        item.style.background = 'transparent';
+
+        const label = item.querySelector('.card-title');
+        if (label) {
+            label.className = 'm-0 text-muted fw-bold';
+            label.style.fontSize = '0.85rem';
+        }
+
+        const badge = item.querySelector('span.w-25');
+        if (badge) {
+            badge.classList.remove('w-25', 'fontcolor3'); 
+            badge.classList.add('px-3', 'py-1', 'rounded-pill', 'fw-bold');
+            
+            badge.style.minWidth = '60px'; 
+            badge.style.fontSize = '0.85rem';
+            badge.style.color = 'var(--v-text-dark)'; 
+        }
+
+        if (index === listItems.length - 1) {
+            item.style.borderBottom = 'none';
+        }
+    });
+
+    statusBody.className = 'p-0'; 
+};
+//functino to restructure everything
+const reorderLayout = (fullyBuiltTimetable = null) => {
+    const findCardByText = (text) => {
+        const allCards = Array.from(document.querySelectorAll('.card, .v-card-standard, .box'));
+        return allCards.find(c => c.innerText && c.innerText.toLowerCase().includes(text.toLowerCase()) && !c.id.includes('grid'));
+    };
+
+    const getParentCard = (elementId) => {
+        const el = document.getElementById(elementId);
+        if (!el) return null;
+        return el.closest('.card') || el.closest('.v-card-standard') || el.parentElement;
+    };
+
+    const allDivs = document.querySelectorAll('div.fs-5, div.fw-bold');
+    allDivs.forEach(div => {
+        const text = div.innerText.trim();
+        if (text === 'SPOT-LIGHT' || text === 'PROCTOR Message') {
+            div.style.display = 'none';
+        }
+    });
+
+    const pageOutline = document.getElementById('page_outline');
+    if (pageOutline) {
+        pageOutline.classList.remove('vh-100', 'trim');
+        pageOutline.style.height = 'auto';
+        pageOutline.style.minHeight = '100vh';
+        pageOutline.style.overflow = 'visible';
+    }
+    document.body.style.overflow = 'auto';
+
+    const gridId = 'vtop-custom-layout';
+    let grid = document.getElementById(gridId);
+
+    if (!grid) {
+        grid = document.createElement('div');
+        grid.id = gridId;
+        
+        grid.style.cssText = `
+            display: grid;
+            grid-template-columns: 22fr 50fr 28fr; 
+            gap: 20px;
+            width: 98%; 
+            margin: 0 auto;
+            padding: 20px 0;
+            align-items: start;
+            box-sizing: border-box;
+        `;
+
+        if (window.innerWidth < 1200) {
+            grid.style.display = 'flex';
+            grid.style.flexDirection = 'column';
+        }
+
+        const createCol = (id) => {
+            const div = document.createElement('div');
+            div.id = id;
+            div.style.cssText = 'display: flex; flex-direction: column; gap: 20px; min-width: 0;';
+            return div;
+        };
+
+        const col1 = createCol('col-left');   
+        const col2 = createCol('col-center'); 
+        const col3 = createCol('col-right');  
+
+        grid.append(col1, col2, col3);
+
+        const pageHolder = document.getElementById('b5-pagewrapper') || document.body;
+        const navbar = document.querySelector('.navbar') || document.querySelector('header');
+        if (navbar && navbar.parentNode === pageHolder) {
+            navbar.after(grid);
+        } else {
+            pageHolder.prepend(grid);
+        }
+    }
+
+    const colLeft = document.getElementById('col-left');
+    const colCenter = document.getElementById('col-center');
+    const colRight = document.getElementById('col-right');
+
+    const moveWidget = (widget, targetCol) => {
+        if (!widget || !targetCol) return;
+        if (widget.parentNode === targetCol) return;
+
+        widget.classList.remove('col-12', 'col-md-6', 'col-lg-6', 'col-lg-4', 'mb-3', 'mb-4', 'row', 'g-1');
+        
+        widget.style.width = '100%';
+        widget.style.maxWidth = '100%';
+        widget.style.margin = '0';
+        widget.style.boxShadow = '0 2px 5px rgba(0,0,0,0.05)'; 
+        
+        targetCol.appendChild(widget);
+    };
+
+    moveWidget(getParentCard('edu-status'), colLeft);
+    moveWidget(findCardByText('Event Hub'), colLeft);
+    moveWidget(getParentCard('last-five-feedbacks'), colLeft);
+
+    moveWidget(document.getElementById('vit-control-panel'), colCenter);
+    moveWidget(document.getElementById('course-data'), colCenter);
+
+    moveWidget(document.getElementById('vitian-stats-row'), colRight);
+
+    let timetable = fullyBuiltTimetable || document.getElementById('vitiancc_like_timetable');
+    if (timetable) {
+        timetable.id = 'vitiancc_like_timetable'; 
+        timetable.style.maxHeight = '70vh'; 
+        timetable.style.overflowY = 'auto';
+        moveWidget(timetable, colRight);
+    }
+
+    const coeCard = findCardByText('COE') || findCardByText('Spot-Light');
+    moveWidget(coeCard, colRight);
+
+    moveWidget(getParentCard('proctor-message'), colRight);
+};
