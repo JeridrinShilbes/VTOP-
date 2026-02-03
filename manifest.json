@@ -2,18 +2,23 @@
   "manifest_version": 3,
   "name": "VTOP+",
   "version": "1.0",
-  "description": "Upgrade to the vtop experience.",
+  "description": "Upgrade to the vtopchennai student portal experience.Adds UI improvement to VTOPCC website  to improve QOL",
+   "icons": {
+   "16": "logo/vtopplus16.png",
+   "32": "logo/vtopplus32.png",
+   "48": "logo/vtopplus48.png",
+   "128": "logo/vtopplus128.png"
+ },
   "background": {
     "service_worker": "background.js"
   },
-  "permissions": ["storage"],
   "host_permissions": [
     "https://vtopcc.vit.ac.in/*"
   ],
   "content_scripts": [
     {
       "matches": ["https://vtopcc.vit.ac.in/vtop/*"],
-      "js": ["timeTable.js", "home.js"],
+      "js": ["slotTimeReference.js","timeTable.js", "home.js"],
       "run_at": "document_start",
       "world": "MAIN",
       "all_frames": true 

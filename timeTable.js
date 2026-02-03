@@ -21,12 +21,9 @@ const pageContextFinder=(records,observer)=>
         }
     
 }
-//entire function to restructure the timetables page
 
-const restructureTimeTable=()=>
-{
-const table=document.getElementById("timeTableStyle");
-table.classList.add("refurbished");
+//function to map out all course name to course code
+function mapCourseNameToCode(){
     const courseDetailTable=document.querySelector("[class='form-group table-responsive col-sm-12 row']");
     const rows=courseDetailTable.querySelectorAll("tbody tr");
 
@@ -49,8 +46,24 @@ table.classList.add("refurbished");
             window.open(facultyProfileURL,"_blank");
         })
     });
+    return referenceTable;
+}
+//entire function to restructure the timetables page
 
+const restructureTimeTable=()=>
+{
+    const table=document.getElementById("timeTableStyle");
+    table.classList.add("refurbished");
+    
+    const referenceTable=mapCourseNameToCode();
     const listOfClasses=table.querySelectorAll("[bgcolor='#CCFF33']");
+    const stylePP=`
+        .classItem .expandedDetail { display: none; }
+        .classItem.expanded .expandedDetail { display: block; }
+        .classItem.expanded .conciseDetail { display: none; }`;
+    const styleEle=document.createElement("style");
+    styleEle.innerHTML=stylePP;
+    document.head.appendChild(styleEle);
     for(let classes of listOfClasses){
         // console.log(classes.textContent);
         const classDetails=classes.textContent.split("-");
@@ -59,11 +72,13 @@ table.classList.add("refurbished");
         let type=(classDetails[2]=="LO")?"Lab":"Theory";
         let building=classDetails[3];
         let room=classDetails[4];
-
         const classNameText = referenceTable.get(classID);
-        classes.textContent=classNameText;
-        classes.classList.add((type=="Theory")?"theoryClass":"LABClass");
-        classes.setAttribute("bgcolor",(classes.classList.contains("theoryClass"))?"#CCFF33":"#a8c944ff");
+        const conciseDetail=`<div style="padding:6px;">
+            <div style="font-size:14px; font-weight:bold;">${classNameText}</div>
+            <div style="margin-top:4px;">
+                <span><strong>Venue:</strong> ${building}-${room}</span><br>
+            </div>
+            </div>`
         const expandedDetail= `<div style="padding:6px;">
             <div style="font-size:14px; font-weight:bold;">${classID}</div>
             <div style="margin-top:4px;">
@@ -72,15 +87,29 @@ table.classList.add("refurbished");
                 <span><strong>Type:</strong> ${type}</span>
             </div>
             </div>`;
+        const fullDetail=`
+            <div class="classItem theoryClass">
+                <div class="conciseDetail">
+                    ${conciseDetail}
+                </div>
+
+                <div class="expandedDetail">
+                    ${expandedDetail}
+                </div>
+            </div>
+        `;
+        classes.innerHTML=fullDetail;
+        classes.classList.add((type=="Theory")?"theoryClass":"LABClass");
+        classes.setAttribute("bgcolor",(classes.classList.contains("theoryClass"))?"#CCFF33":"#a8c944ff");
         classes.addEventListener("mouseenter",(e)=>
             {
-                e.target.innerHTML=expandedDetail;
-                e.target.setAttribute("bgcolor","#579befff");
+                e.currentTarget.querySelector(".classItem").classList.add("expanded");
+                classes.setAttribute("bgcolor","#579befff");
             });
         classes.addEventListener("mouseleave",(e)=>
             {
-                e.target.innerHTML=classNameText;
-                e.target.setAttribute("bgcolor",(e.target.classList.contains("theoryClass"))?"#CCFF33":"#a8c944ff");
+                e.currentTarget.querySelector(".classItem").classList.remove("expanded");
+                classes.setAttribute("bgcolor",(e.target.classList.contains("theoryClass"))?"#CCFF33":"#a8c944ff");
             });
     };
 
@@ -118,10 +147,6 @@ const processSelectLatestSem=()=>
     if(topHeader.classList.contains("alreadyVisited"))return;
     topHeader.classList.add("alreadyVisited");
     const semSelectionDropDown=document.getElementById("semesterSubId");
-    for(let registeredSems of semSelectionDropDown.children)
-    {
-        console.log(registeredSems.value);
-    }
     semSelectionDropDown.value=semSelectionDropDown.children[1].value;
     processViewTimeTable();
 }
